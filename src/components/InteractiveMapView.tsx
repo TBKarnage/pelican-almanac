@@ -1,21 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Compass,
-  Fish,
-  Home,
-  Leaf,
+  Eye,
+  EyeOff,
   LocateFixed,
   MapPin as MapPinIcon,
   Minus,
-  Pickaxe,
   Plus,
   Search,
-  ShoppingBag,
-  Sparkles,
-  Star,
   Tag,
-  Train,
-  User,
   X,
 } from 'lucide-react';
 import type { MapCategory, MapPin, MapRegion } from '../types/stardew';
@@ -23,6 +15,16 @@ import { useFarmStore } from '../state/useFarmStore';
 import { MAP_PINS } from '../data/mapPins';
 import { VILLAGERS } from '../data/villagers';
 import { findCatalogItemByName } from '../data/items';
+import {
+  CATEGORY_SPRITES,
+  FARM_MAP_ASSETS,
+  FARM_TYPE_ORDER,
+  PIN_PREVIEW_IMAGES,
+  WORLD_MAP_ASSETS,
+  getNpcIconUrl,
+  getPinSpriteUrl,
+  type FarmType,
+} from '../data/mapAssets';
 import { AtlasArtwork } from './AtlasArtwork';
 
 interface InteractiveMapViewProps {
@@ -33,13 +35,13 @@ interface InteractiveMapViewProps {
 }
 
 const CATEGORY_COLORS: Record<MapCategory, string> = {
-  Shop: '#B86D14',
-  Residence: '#9C4B3B',
-  Fishing: '#2C6482',
-  Foraging: '#386A35',
-  Mining: '#635368',
-  Landmark: '#7A5428',
-  Transport: '#466C44',
+  Shop: '#C47516',
+  Residence: '#A64B3A',
+  Fishing: '#2A7094',
+  Foraging: '#3B7538',
+  Mining: '#6E5A78',
+  Landmark: '#8A5B24',
+  Transport: '#4A7348',
 };
 
 const CATEGORIES: ('All' | MapCategory)[] = [
@@ -55,51 +57,52 @@ const CATEGORIES: ('All' | MapCategory)[] = [
 
 const QUICK_SEARCHES = ['Auto-Petter', 'Hardwood', 'Red Cabbage', 'Walnuts', 'Stardrop', 'Legend'];
 
+// Exact 4x integer scale of Stardew Valley 1.6's native 300x180 World Map (5:3 ratio)
 const MAP_W = 1200;
-const MAP_H = 760;
+const MAP_H = 720;
 
 const SHORT_PIN_LABELS: Record<string, string> = {
   'skull-cavern': 'Skull Cavern',
-  'robins-carpentry': "Robin's Carpentry",
-  'linus-tent': "Linus's Tent & Leo",
+  'robins-carpentry': "Robin's Shop",
+  'linus-tent': "Linus's Tent",
   'railroad-spa': 'Railroad & Spa',
   'mountain-lake': 'Mountain Lake',
   'the-mines': 'The Mines',
   'the-quarry': 'The Quarry',
   'bookseller-hill': 'Bookseller',
-  'community-center': 'Community Center',
-  'pierres-store': "Pierre's Store",
-  'harveys-clinic': "Harvey's Clinic",
+  'community-center': 'Community Ctr',
+  'pierres-store': "Pierre's",
+  'harveys-clinic': 'Clinic',
   'town-square': 'Town Square',
-  'stardrop-saloon': 'Stardrop Saloon',
+  'stardrop-saloon': 'Saloon',
   'trailer-pam-house': "Pam's / Trailer",
   'mayors-manor': "Mayor's Manor",
   'the-sewers': 'The Sewers',
-  'museum': 'Museum & Library',
-  'jojamart': 'JojaMart / Theater',
-  'the-beach': 'Beach & Pier',
-  'willys-shop': "Willy's Fish Shop",
-  'tide-pools': 'East Tide Pools',
+  museum: 'Museum',
+  jojamart: 'Joja / Theater',
+  'the-beach': 'Beach Pier',
+  'willys-shop': "Willy's Shop",
+  'tide-pools': 'Tide Pools',
   'cindersap-forest': 'Traveling Cart',
   'secret-woods': 'Secret Woods',
   'wizard-tower': "Wizard's Tower",
   'giant-stump': 'Giant Stump',
-  'forest-river': 'Hat Mouse & River',
+  'forest-river': 'Hat Mouse',
   'forest-pond': 'Cindersap Lake',
   'desert-oasis': 'The Oasis',
   'desert-trader': 'Desert Trader',
   'island-south': 'Resort & Dock',
   'island-field-office': 'Field Office',
-  'island-north': 'Island Trader & Dig',
+  'island-north': 'Trader & Dig Site',
   'volcano-dungeon': 'Volcano & Forge',
-  'island-west': 'Island West Farm',
+  'island-west': 'Island Farm',
   'qi-walnut-room': "Qi's Walnut Room",
   'birdies-hut': "Birdie's Hut",
   'island-east': "Leo's Jungle",
   'pirate-cove': 'Pirate Cove',
 };
 
-// Widely spaced anchor pins shown cleanly even at 100% Valley overview
+// Widely spaced anchor pins shown cleanly at 100% Valley overview
 const OVERVIEW_LABEL_PINS = new Set([
   'farm',
   'skull-cavern',
@@ -108,11 +111,13 @@ const OVERVIEW_LABEL_PINS = new Set([
   'the-quarry',
   'secret-woods',
   'cindersap-forest',
-  'wizard-tower',
   'pierres-store',
   'willys-shop',
-  'tide-pools',
+  'the-sewers',
 ]);
+
+// Pins whose label sits cleanly below the token (over open water/cliff) to avoid overlapping northern neighbors
+const BELOW_LABEL_PINS = new Set(['willys-shop', 'the-beach', 'tide-pools', 'the-sewers', 'forest-river']);
 
 interface MapZonePreset {
   id: string;
@@ -124,41 +129,21 @@ interface MapZonePreset {
 
 const VALLEY_ZONES: MapZonePreset[] = [
   { id: 'all', label: 'Whole Valley', x: 50, y: 50, zoom: 1 },
-  { id: 'town', label: 'Pelican Town', x: 69, y: 45, zoom: 1.85 },
-  { id: 'farm', label: 'Farm & Bus Stop', x: 30, y: 34, zoom: 2.1 },
-  { id: 'mountains', label: 'Mountains & Mines', x: 69, y: 15, zoom: 1.95 },
-  { id: 'desert', label: 'Calico Desert', x: 16, y: 16, zoom: 2.25 },
-  { id: 'forest', label: 'Cindersap & Woods', x: 25, y: 59, zoom: 1.95 },
-  { id: 'beach', label: 'The Beach', x: 75, y: 74, zoom: 2.1 },
+  { id: 'town', label: 'Pelican Town', x: 62, y: 51, zoom: 2.15 },
+  { id: 'farm', label: 'Farm & Bus Stop', x: 35, y: 39, zoom: 2.15 },
+  { id: 'mountains', label: 'Mountains & Mines', x: 66, y: 18, zoom: 2.15 },
+  { id: 'desert', label: 'Calico Desert', x: 13, y: 13, zoom: 2.35 },
+  { id: 'forest', label: 'Cindersap & Woods', x: 24, y: 65, zoom: 2.0 },
+  { id: 'beach', label: 'The Beach', x: 70, y: 82, zoom: 2.3 },
 ];
 
 const ISLAND_ZONES: MapZonePreset[] = [
   { id: 'all', label: 'Whole Island', x: 50, y: 50, zoom: 1 },
-  { id: 'volcano', label: 'Volcano & Dig Site', x: 54, y: 24, zoom: 2.1 },
-  { id: 'west', label: 'West Farm & Qi', x: 22, y: 51, zoom: 2.05 },
-  { id: 'south', label: 'South Resort & Dock', x: 53, y: 70, zoom: 2.1 },
-  { id: 'east', label: 'East Jungle & Cove', x: 83, y: 59, zoom: 2.1 },
+  { id: 'volcano', label: 'Volcano & Dig Site', x: 51, y: 34, zoom: 2.05 },
+  { id: 'west', label: 'West Farm & Qi', x: 27, y: 60, zoom: 2.05 },
+  { id: 'south', label: 'South Resort & Dock', x: 52, y: 70, zoom: 2.1 },
+  { id: 'east', label: 'East Jungle & Cove', x: 67, y: 55, zoom: 2.05 },
 ];
-
-function CategoryGlyph({ category, size = 14 }: { category: MapCategory; size?: number }) {
-  switch (category) {
-    case 'Shop':
-      return <ShoppingBag size={size} strokeWidth={2.4} />;
-    case 'Residence':
-      return <Home size={size} strokeWidth={2.4} />;
-    case 'Fishing':
-      return <Fish size={size} strokeWidth={2.4} />;
-    case 'Foraging':
-      return <Leaf size={size} strokeWidth={2.4} />;
-    case 'Mining':
-      return <Pickaxe size={size} strokeWidth={2.4} />;
-    case 'Transport':
-      return <Train size={size} strokeWidth={2.4} />;
-    case 'Landmark':
-    default:
-      return <Star size={size} strokeWidth={2.4} />;
-  }
-}
 
 export function InteractiveMapView({
   selectedPinId,
@@ -176,14 +161,21 @@ export function InteractiveMapView({
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const initializedPanRef = useRef(false);
-  const [viewportSize, setViewportSize] = useState({ width: 920, height: 583 });
+  const [viewportSize, setViewportSize] = useState({ width: 920, height: 552 });
 
   const [region, setRegion] = useState<MapRegion>(() => initialPin?.region ?? 'valley');
+  const [previewFarmType, setPreviewFarmType] = useState<FarmType>(() => profile.farmType);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'All' | MapCategory>('All');
   const [showAllLabels, setShowAllLabels] = useState(false);
+  const [hidePins, setHidePins] = useState(false);
   const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
   const [activeZoneId, setActiveZoneId] = useState<string>(() => (initialPin ? 'custom' : 'all'));
+
+  // Keep map synced whenever the user updates their active Farm Type in settings
+  useEffect(() => {
+    setPreviewFarmType(profile.farmType);
+  }, [profile.farmType]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -206,12 +198,12 @@ export function InteractiveMapView({
     return Math.max(0.28, Math.min(sx, sy));
   }, [viewportSize]);
 
-  // Zoom is relative to fitted full-map view (1 = Fit entire map in viewport, max 3.4)
-  const [zoom, setZoom] = useState(() => (initialPin ? 1.85 : 1));
+  // Zoom is relative to fitted full-map view (1 = Fit entire map in viewport, max 3.6)
+  const [zoom, setZoom] = useState(() => (initialPin ? 2.0 : 1));
   const [pan, setPan] = useState(() => {
     if (!initialPin) return { x: 0, y: 0 };
-    const defaultFit = Math.min((920 - 8) / MAP_W, (583 - 8) / MAP_H);
-    const eff = defaultFit * 1.85;
+    const defaultFit = Math.min((920 - 8) / MAP_W, (552 - 8) / MAP_H);
+    const eff = defaultFit * 2.0;
     const dx = ((initialPin.x - 50) / 100) * MAP_W;
     const dy = ((initialPin.y - 50) / 100) * MAP_H;
     return { x: -dx * eff, y: -dy * eff };
@@ -236,12 +228,12 @@ export function InteractiveMapView({
   // Re-center initial cross-tab pin once true ResizeObserver dimensions arrive
   useEffect(() => {
     if (initializedPanRef.current || !initialPin) return;
-    if (viewportSize.width === 920 && viewportSize.height === 583) return;
+    if (viewportSize.width === 920 && viewportSize.height === 552) return;
     initializedPanRef.current = true;
-    const eff = fitScale * 1.85;
+    const eff = fitScale * 2.0;
     const dx = ((initialPin.x - 50) / 100) * MAP_W;
     const dy = ((initialPin.y - 50) / 100) * MAP_H;
-    setPan(clampPan(-dx * eff, -dy * eff, 1.85));
+    setPan(clampPan(-dx * eff, -dy * eff, 2.0));
   }, [initialPin, viewportSize, fitScale, clampPan]);
 
   // Track pointer positions for pan + two-finger pinch zoom
@@ -258,7 +250,7 @@ export function InteractiveMapView({
 
   const focusPoint = useCallback(
     (percentX: number, percentY: number, targetZoom: number) => {
-      const clampedZoom = Math.max(0.85, Math.min(3.4, Number(targetZoom.toFixed(2))));
+      const clampedZoom = Math.max(0.85, Math.min(3.6, Number(targetZoom.toFixed(2))));
       const eff = fitScale * clampedZoom;
       const dx = ((percentX - 50) / 100) * MAP_W;
       const dy = ((percentY - 50) / 100) * MAP_H;
@@ -269,9 +261,10 @@ export function InteractiveMapView({
   );
 
   const centerOnPin = useCallback(
-    (pin: MapPin, targetZoom = 1.9) => {
+    (pin: MapPin, targetZoom = 2.0) => {
       setRegion(pin.region);
       setActiveZoneId('custom');
+      setHidePins(false);
       focusPoint(pin.x, pin.y, Math.max(zoom, targetZoom));
     },
     [focusPoint, zoom]
@@ -283,9 +276,18 @@ export function InteractiveMapView({
     setActiveZoneId('all');
   }, []);
 
+  const handleSwitchRegion = useCallback(
+    (nextRegion: MapRegion) => {
+      setRegion(nextRegion);
+      setHoveredPinId(null);
+      resetView();
+    },
+    [resetView]
+  );
+
   const zoomAtPoint = useCallback(
     (nextZoomRaw: number, clientX?: number, clientY?: number) => {
-      const nextZoom = Math.max(0.85, Math.min(3.4, Number(nextZoomRaw.toFixed(2))));
+      const nextZoom = Math.max(0.85, Math.min(3.6, Number(nextZoomRaw.toFixed(2))));
       const el = viewportRef.current;
       if (!el || clientX === undefined || clientY === undefined) {
         const ratio = nextZoom / zoom;
@@ -349,6 +351,13 @@ export function InteractiveMapView({
     [selectedPinId]
   );
 
+  const hoveredPin = useMemo(
+    () => (hoveredPinId ? MAP_PINS.find((p) => p.id === hoveredPinId) ?? null : null),
+    [hoveredPinId]
+  );
+
+  const scrollBannerPin = hoveredPin ?? (inspectedPin?.region === region ? inspectedPin : null);
+
   // Pointer & pinch handlers
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
@@ -388,7 +397,7 @@ export function InteractiveMapView({
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (pinchStartRef.current.dist > 0) {
         const ratio = dist / pinchStartRef.current.dist;
-        const nextZoom = Math.max(0.85, Math.min(3.4, pinchStartRef.current.zoom * ratio));
+        const nextZoom = Math.max(0.85, Math.min(3.6, pinchStartRef.current.zoom * ratio));
         const rect = viewportRef.current.getBoundingClientRect();
         const px = pinchStartRef.current.midX - (rect.left + rect.width / 2);
         const py = pinchStartRef.current.midY - (rect.top + rect.height / 2);
@@ -421,13 +430,13 @@ export function InteractiveMapView({
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.2 : -0.2;
+    const delta = e.deltaY < 0 ? 0.22 : -0.22;
     zoomAtPoint(zoom + delta, e.clientX, e.clientY);
   };
 
   const handleSelectPin = (pin: MapPin) => {
     onSelectPin(pin.id);
-    centerOnPin(pin, 1.9);
+    centerOnPin(pin, 2.0);
   };
 
   const valleyTotal = useMemo(() => MAP_PINS.filter((p) => p.region === 'valley').length, []);
@@ -439,11 +448,18 @@ export function InteractiveMapView({
       <header className="page-header">
         <div>
           <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Compass size={26} color="var(--river)" />
+            <img
+              src={WORLD_MAP_ASSETS.mapTabIcon}
+              alt=""
+              width={28}
+              height={30}
+              className="pixel-art"
+              aria-hidden="true"
+            />
             Interactive Valley &amp; Ginger Island Atlas
           </h1>
           <p className="page-subtitle">
-            Search any shop, villager, fish, forage item, bundle bottleneck, or secret across all {MAP_PINS.length} mapped locations. Drag or pinch to explore.
+            Official Stardew Valley 1.6 world maps across all 8 farm layouts and Ginger Island. Search any shop, villager, fish, forage item, or secret across all {MAP_PINS.length} calibrated locations.
           </p>
         </div>
 
@@ -451,21 +467,24 @@ export function InteractiveMapView({
           <button
             type="button"
             className={`seg-btn ${region === 'valley' ? 'active' : ''}`}
-            onClick={() => {
-              setRegion('valley');
-              resetView();
-            }}
+            onClick={() => handleSwitchRegion('valley')}
           >
             Stardew Valley &amp; Town ({valleyTotal})
           </button>
           <button
             type="button"
             className={`seg-btn ${region === 'ginger-island' ? 'active' : ''}`}
-            onClick={() => {
-              setRegion('ginger-island');
-              resetView();
-            }}
+            onClick={() => handleSwitchRegion('ginger-island')}
           >
+            <img
+              src={WORLD_MAP_ASSETS.goldenWalnutIcon}
+              alt=""
+              width={16}
+              height={16}
+              className="pixel-art"
+              style={{ verticalAlign: '-3px', marginRight: 5 }}
+              aria-hidden="true"
+            />
             Ginger Island ({islandTotal})
           </button>
         </div>
@@ -492,6 +511,16 @@ export function InteractiveMapView({
           >
             <Tag size={14} /> {showAllLabels ? 'All Labels On' : 'Smart Labels'}
           </button>
+
+          <button
+            type="button"
+            className={`chip ${hidePins ? 'active' : ''}`}
+            onClick={() => setHidePins((v) => !v)}
+            title="Toggle pins to inspect the clean in-game world map"
+          >
+            {hidePins ? <Eye size={14} /> : <EyeOff size={14} />}
+            {hidePins ? 'Show Pins' : 'Clean Map'}
+          </button>
         </div>
 
         <div className="chip-row" style={{ marginBottom: 8 }}>
@@ -503,14 +532,13 @@ export function InteractiveMapView({
               onClick={() => setCategoryFilter(cat)}
             >
               {cat !== 'All' && (
-                <span
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    background: CATEGORY_COLORS[cat],
-                    display: 'inline-block',
-                  }}
+                <img
+                  src={CATEGORY_SPRITES[cat]}
+                  alt=""
+                  width={16}
+                  height={16}
+                  className="pixel-art"
+                  aria-hidden="true"
                 />
               )}
               {cat}
@@ -555,7 +583,15 @@ export function InteractiveMapView({
                     className={`btn btn-sm ${selectedPinId === pin.id ? 'btn-primary' : ''}`}
                     onClick={() => handleSelectPin(pin)}
                   >
-                    <MapPinIcon size={13} /> {pin.name}
+                    <img
+                      src={getPinSpriteUrl(pin.id, pin.category, previewFarmType)}
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="pixel-art"
+                      aria-hidden="true"
+                    />
+                    {pin.name}
                     {pin.region !== region && (
                       <span className="badge badge-neutral" style={{ fontSize: '0.68rem' }}>
                         {pin.region === 'ginger-island' ? 'Island' : 'Valley'}
@@ -571,7 +607,7 @@ export function InteractiveMapView({
 
       {/* Unified Framed Interactive Atlas */}
       <div className="map-frame">
-        {/* Top Neighborhood Jump Strip (outside viewport canvas so zero pins are obstructed!) */}
+        {/* Top Neighborhood Jump Strip */}
         <div className="map-zone-bar" role="group" aria-label="Quick neighborhood zoom">
           {zonePresets.map((zone) => (
             <button
@@ -589,12 +625,44 @@ export function InteractiveMapView({
           ))}
         </div>
 
+        {/* Official 8-Farm Layout Switcher (Valley Only) */}
+        {region === 'valley' && (
+          <div className="map-farm-bar" role="group" aria-label="Farm layout world map">
+            <span className="map-farm-bar-label">Farm Map:</span>
+            {FARM_TYPE_ORDER.map((ft) => {
+              const asset = FARM_MAP_ASSETS[ft];
+              const isSelected = previewFarmType === ft;
+              const isProfileFarm = profile.farmType === ft;
+              return (
+                <button
+                  key={ft}
+                  type="button"
+                  className={`map-farm-pill ${isSelected ? 'active' : ''}`}
+                  onClick={() => setPreviewFarmType(ft)}
+                  title={`${ft} Farm World Map${isProfileFarm ? ' (Your active farm)' : ''}`}
+                >
+                  <img
+                    src={asset.icon}
+                    alt=""
+                    width={16}
+                    height={18}
+                    className="pixel-art"
+                    aria-hidden="true"
+                  />
+                  <span>{asset.shortLabel}</span>
+                  {isProfileFarm && <span className="map-farm-dot" aria-label="Active farm" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Interactive Zoomable / Pannable Map Viewport */}
         <div
           ref={viewportRef}
           className="map-viewport"
           style={{
-            background: region === 'ginger-island' ? '#124259' : '#322316',
+            background: region === 'ginger-island' ? '#2B4C8C' : '#2C1B12',
             cursor: isDragging ? 'grabbing' : 'grab',
           }}
           onPointerDown={handlePointerDown}
@@ -605,7 +673,7 @@ export function InteractiveMapView({
           onDoubleClick={(e) => {
             if ((e.target as HTMLElement).closest('button')) return;
             if (zoom >= 1.9) resetView();
-            else zoomAtPoint(2.0, e.clientX, e.clientY);
+            else zoomAtPoint(2.05, e.clientX, e.clientY);
           }}
         >
           {/* Cross-Region Match Helper Banner when query hits the other map */}
@@ -638,88 +706,108 @@ export function InteractiveMapView({
               transition: isDragging ? 'none' : 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
-            {/* HAND-CRAFTED CARTOGRAPHIC SVG ATLAS */}
-            <AtlasArtwork region={region} />
+            {/* OFFICIAL STARDEW VALLEY 1.6 PIXEL-ART WORLD MAP */}
+            <AtlasArtwork
+              region={region}
+              farmType={previewFarmType}
+              onSwitchRegion={handleSwitchRegion}
+            />
 
-            {/* INTERACTIVE PIN OVERLAY MARKERS */}
-            {visiblePinsInRegion.map((pin) => {
-              const isSelected = selectedPinId === pin.id;
-              const isHovered = hoveredPinId === pin.id;
-              const color = CATEGORY_COLORS[pin.category];
-              const invScale = 1 / Math.max(0.45, Math.pow(effectiveScale, 0.72));
-              const showLabel =
-                showAllLabels ||
-                region === 'ginger-island' ||
-                OVERVIEW_LABEL_PINS.has(pin.id) ||
-                isSelected ||
-                isHovered ||
-                Boolean(query) ||
-                categoryFilter !== 'All' ||
-                zoom >= 1.45;
+            {/* INTERACTIVE SPRITE PIN OVERLAY MARKERS */}
+            {!hidePins &&
+              visiblePinsInRegion.map((pin) => {
+                const isSelected = selectedPinId === pin.id;
+                const isHovered = hoveredPinId === pin.id;
+                const color = CATEGORY_COLORS[pin.category];
+                const spriteUrl = getPinSpriteUrl(pin.id, pin.category, previewFarmType);
+                const invScale = 1 / Math.max(0.5, Math.pow(effectiveScale, 0.76));
+                const showLabel =
+                  showAllLabels ||
+                  region === 'ginger-island' ||
+                  OVERVIEW_LABEL_PINS.has(pin.id) ||
+                  isSelected ||
+                  isHovered ||
+                  Boolean(query) ||
+                  categoryFilter !== 'All' ||
+                  zoom >= 1.55;
 
-              const badgeText = isSelected || isHovered ? pin.name : (SHORT_PIN_LABELS[pin.id] ?? pin.name);
+                const badgeText =
+                  isSelected || isHovered ? pin.name : (SHORT_PIN_LABELS[pin.id] ?? pin.name);
 
-              return (
-                <button
-                  key={pin.id}
-                  type="button"
-                  className="map-pin-btn"
-                  aria-label={`${pin.name} (${pin.category})`}
-                  onClick={() => handleSelectPin(pin)}
-                  onMouseEnter={() => setHoveredPinId(pin.id)}
-                  onMouseLeave={() => setHoveredPinId((prev) => (prev === pin.id ? null : prev))}
-                  style={{
-                    left: `${pin.x}%`,
-                    top: `${pin.y}%`,
-                    transform: `translate(-50%, -100%) scale(${
-                      isSelected ? invScale * 1.2 : isHovered ? invScale * 1.12 : invScale
-                    })`,
-                    transformOrigin: 'bottom center',
-                    zIndex: isSelected ? 30 : isHovered ? 28 : 14,
-                  }}
-                >
-                  {showLabel && (
-                    <span
-                      className="map-pin-label"
-                      style={{
-                        background: isSelected ? '#2B1E13' : 'rgba(255, 253, 247, 0.95)',
-                        color: isSelected ? '#FFFDF7' : '#2B1E13',
-                        border: `1.5px solid ${isSelected ? '#F2B830' : color}`,
-                      }}
-                    >
-                      {badgeText}
-                    </span>
-                  )}
-                  <span
+                return (
+                  <button
+                    key={pin.id}
+                    type="button"
+                    className={`map-pin-btn ${isSelected ? 'is-selected' : ''}`}
+                    aria-label={`${pin.name} (${pin.category})`}
+                    onClick={() => handleSelectPin(pin)}
+                    onMouseEnter={() => setHoveredPinId(pin.id)}
+                    onMouseLeave={() => setHoveredPinId((prev) => (prev === pin.id ? null : prev))}
                     style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: '50% 50% 50% 4px',
-                      transform: 'rotate(-45deg)',
-                      background: color,
-                      color: '#FFFDF7',
-                      border: `2.5px solid ${isSelected ? '#F2B830' : '#FFFDF7'}`,
-                      boxShadow: isSelected
-                        ? '0 0 0 5px rgba(242, 184, 48, 0.45), 0 4px 12px rgba(0,0,0,0.38)'
-                        : '0 3px 8px rgba(0,0,0,0.35)',
-                      display: 'grid',
-                      placeItems: 'center',
+                      left: `${pin.x}%`,
+                      top: `${pin.y}%`,
+                      transform: `translate(-50%, -50%) scale(${
+                        isSelected ? invScale * 1.24 : isHovered ? invScale * 1.15 : invScale
+                      })`,
+                      transformOrigin: 'center center',
+                      zIndex: isSelected ? 32 : isHovered ? 30 : 14,
                     }}
                   >
+                    {showLabel && (
+                      <span
+                        className={`map-pin-label ${BELOW_LABEL_PINS.has(pin.id) ? 'map-pin-label-below' : ''}`}
+                        style={{
+                          background: isSelected ? '#3B2314' : 'rgba(255, 249, 232, 0.96)',
+                          color: isSelected ? '#FFF8E2' : '#2C1A0E',
+                          border: `1.5px solid ${isSelected ? '#FA9305' : color}`,
+                        }}
+                      >
+                        {badgeText}
+                      </span>
+                    )}
                     <span
+                      className="stardew-pin-token"
                       style={{
-                        transform: 'rotate(45deg)',
-                        display: 'grid',
-                        placeItems: 'center',
+                        borderColor: isSelected ? '#FA9305' : color,
+                        boxShadow: isSelected
+                          ? '0 0 0 4px rgba(250, 147, 5, 0.45), 0 4px 12px rgba(0, 0, 0, 0.48)'
+                          : '0 2px 7px rgba(0, 0, 0, 0.44)',
                       }}
                     >
-                      <CategoryGlyph category={pin.category} size={13} />
+                      <img
+                        src={spriteUrl}
+                        alt=""
+                        width={20}
+                        height={20}
+                        draggable={false}
+                        className="pixel-art"
+                        style={{ objectFit: 'contain' }}
+                      />
                     </span>
-                  </span>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
           </div>
+
+          {/* Authentic Stardew Valley Parchment Scroll Banner on Hover / Selection */}
+          {scrollBannerPin && (
+            <div className="stardew-scroll-banner" aria-live="polite">
+              <img
+                src={getPinSpriteUrl(scrollBannerPin.id, scrollBannerPin.category, previewFarmType)}
+                alt=""
+                width={22}
+                height={22}
+                className="pixel-art"
+                style={{ objectFit: 'contain', flexShrink: 0 }}
+              />
+              <div className="stardew-scroll-text">
+                <span className="stardew-scroll-title">{scrollBannerPin.name}</span>
+                <span className="stardew-scroll-sub">
+                  {scrollBannerPin.hours ? scrollBannerPin.hours.split('(')[0].trim() : scrollBannerPin.subtitle}
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Floating Map HUD Zoom Buttons */}
           <div className="map-hud-controls">
@@ -751,7 +839,7 @@ export function InteractiveMapView({
           </div>
         </div>
 
-        {/* Bottom Docked Clickable Category Legend (keeps map artwork completely unobstructed!) */}
+        {/* Bottom Docked Clickable Category Legend */}
         <div className="map-legend-bar">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
             {(['Shop', 'Residence', 'Fishing', 'Foraging', 'Mining', 'Landmark'] as MapCategory[]).map(
@@ -774,14 +862,13 @@ export function InteractiveMapView({
                   }}
                   onClick={() => setCategoryFilter((prev) => (prev === cat ? 'All' : cat))}
                 >
-                  <span
-                    style={{
-                      width: 9,
-                      height: 9,
-                      borderRadius: '50%',
-                      background: CATEGORY_COLORS[cat],
-                      display: 'inline-block',
-                    }}
+                  <img
+                    src={CATEGORY_SPRITES[cat]}
+                    alt=""
+                    width={15}
+                    height={15}
+                    className="pixel-art"
+                    aria-hidden="true"
                   />
                   {cat}
                 </button>
@@ -789,7 +876,7 @@ export function InteractiveMapView({
             )}
           </div>
           <span style={{ fontSize: '0.74rem', color: 'var(--ink-soft)' }}>
-            Double-tap or scroll to zoom • Tap any pin to inspect items &amp; Villagers
+            Double-tap or scroll to zoom • Tap any pin to inspect real buildings &amp; villagers
           </span>
         </div>
       </div>
@@ -797,7 +884,8 @@ export function InteractiveMapView({
       {/* Directory List Below Map for Fast One-Tap Jumping */}
       <section style={{ marginTop: 16 }}>
         <h2 style={{ fontSize: '1.08rem', marginBottom: 10 }}>
-          {region === 'valley' ? 'Pelican Town & Stardew Valley Locations' : 'Ginger Island Locations'} ({visiblePinsInRegion.length})
+          {region === 'valley' ? 'Pelican Town & Stardew Valley Locations' : 'Ginger Island Locations'} (
+          {visiblePinsInRegion.length})
         </h2>
         <div className="grid-auto">
           {visiblePinsInRegion.map((pin) => (
@@ -811,7 +899,15 @@ export function InteractiveMapView({
               }}
               onClick={() => handleSelectPin(pin)}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 6,
+                  marginBottom: 6,
+                }}
+              >
                 <span
                   className="badge"
                   style={{
@@ -819,6 +915,14 @@ export function InteractiveMapView({
                     color: CATEGORY_COLORS[pin.category],
                   }}
                 >
+                  <img
+                    src={CATEGORY_SPRITES[pin.category]}
+                    alt=""
+                    width={13}
+                    height={13}
+                    className="pixel-art"
+                    aria-hidden="true"
+                  />
                   {pin.category}
                 </span>
                 {pin.hours && (
@@ -827,8 +931,25 @@ export function InteractiveMapView({
                   </span>
                 )}
               </div>
-              <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{pin.name}</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>{pin.subtitle}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <span
+                  className="stardew-dir-sprite"
+                  style={{ borderColor: `${CATEGORY_COLORS[pin.category]}66` }}
+                >
+                  <img
+                    src={getPinSpriteUrl(pin.id, pin.category, previewFarmType)}
+                    alt=""
+                    width={24}
+                    height={24}
+                    className="pixel-art"
+                    style={{ objectFit: 'contain' }}
+                  />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.94rem' }}>{pin.name}</div>
+                  <div style={{ fontSize: '0.79rem', color: 'var(--ink-muted)' }}>{pin.subtitle}</div>
+                </div>
+              </div>
             </button>
           ))}
         </div>
@@ -844,21 +965,41 @@ export function InteractiveMapView({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="card-header" style={{ marginBottom: 8 }}>
-              <div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                 <span
-                  className="badge"
+                  className="stardew-dir-sprite"
                   style={{
-                    background: `${CATEGORY_COLORS[inspectedPin.category]}22`,
-                    color: CATEGORY_COLORS[inspectedPin.category],
-                    marginBottom: 4,
+                    width: 42,
+                    height: 42,
+                    borderColor: CATEGORY_COLORS[inspectedPin.category],
+                    flexShrink: 0,
                   }}
                 >
-                  {inspectedPin.category} •{' '}
-                  {inspectedPin.region === 'ginger-island' ? 'Ginger Island' : 'Stardew Valley'}
+                  <img
+                    src={getPinSpriteUrl(inspectedPin.id, inspectedPin.category, previewFarmType)}
+                    alt=""
+                    width={30}
+                    height={30}
+                    className="pixel-art"
+                    style={{ objectFit: 'contain' }}
+                  />
                 </span>
-                <h2 style={{ margin: 0, fontSize: '1.32rem' }}>{inspectedPin.name}</h2>
-                <div style={{ fontSize: '0.86rem', color: 'var(--ink-muted)' }}>
-                  {inspectedPin.subtitle}
+                <div>
+                  <span
+                    className="badge"
+                    style={{
+                      background: `${CATEGORY_COLORS[inspectedPin.category]}22`,
+                      color: CATEGORY_COLORS[inspectedPin.category],
+                      marginBottom: 4,
+                    }}
+                  >
+                    {inspectedPin.category} •{' '}
+                    {inspectedPin.region === 'ginger-island' ? 'Ginger Island' : 'Stardew Valley'}
+                  </span>
+                  <h2 style={{ margin: 0, fontSize: '1.28rem', lineHeight: 1.2 }}>{inspectedPin.name}</h2>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                    {inspectedPin.subtitle}
+                  </div>
                 </div>
               </div>
               <button
@@ -871,16 +1012,37 @@ export function InteractiveMapView({
               </button>
             </div>
 
+            {/* Real In-Game Location / Building Preview */}
+            {PIN_PREVIEW_IMAGES[inspectedPin.id] && (
+              <div className="map-location-preview">
+                <img
+                  src={PIN_PREVIEW_IMAGES[inspectedPin.id]}
+                  alt={`In-game view of ${inspectedPin.name}`}
+                  loading="lazy"
+                />
+              </div>
+            )}
+
             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={() => {
-                  centerOnPin(inspectedPin, 2.2);
+                  centerOnPin(inspectedPin, 2.3);
                   onSelectPin(null);
                 }}
               >
                 <LocateFixed size={14} /> Zoom Here on Map
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setRegion(inspectedPin.region);
+                  onSelectPin(null);
+                }}
+              >
+                <MapPinIcon size={14} /> Keep Pin Highlighted
               </button>
             </div>
 
@@ -893,7 +1055,14 @@ export function InteractiveMapView({
                     </div>
                   )}
                   {inspectedPin.closedDays && (
-                    <div style={{ fontSize: '0.86rem', color: 'var(--crimson)', marginTop: 4, fontWeight: 600 }}>
+                    <div
+                      style={{
+                        fontSize: '0.86rem',
+                        color: 'var(--crimson)',
+                        marginTop: 4,
+                        fontWeight: 600,
+                      }}
+                    >
                       Closed: {inspectedPin.closedDays}
                     </div>
                   )}
@@ -906,15 +1075,32 @@ export function InteractiveMapView({
                 </div>
               )}
 
-              {/* Residents */}
+              {/* Residents with Real Official Stardew 32x32 Villager Icons */}
               {inspectedPin.residents && inspectedPin.residents.length > 0 && (
                 <div>
-                  <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <User size={15} /> Villagers &amp; Staff Here
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      marginBottom: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <img
+                      src={CATEGORY_SPRITES.Residence}
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="pixel-art"
+                      aria-hidden="true"
+                    />
+                    Villagers &amp; Staff Here
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {inspectedPin.residents.map((rName) => {
                       const v = VILLAGERS.find((x) => x.name === rName || x.name.includes(rName));
+                      const npcIcon = getNpcIconUrl(rName);
                       return (
                         <button
                           key={rName}
@@ -927,6 +1113,16 @@ export function InteractiveMapView({
                             }
                           }}
                         >
+                          {npcIcon && (
+                            <img
+                              src={npcIcon}
+                              alt=""
+                              width={20}
+                              height={20}
+                              className="pixel-art"
+                              aria-hidden="true"
+                            />
+                          )}
                           {rName}
                         </button>
                       );
@@ -938,10 +1134,34 @@ export function InteractiveMapView({
               {/* Shop Stock */}
               {inspectedPin.shopsItems && inspectedPin.shopsItems.length > 0 && (
                 <div className="card">
-                  <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <ShoppingBag size={15} color="var(--gold)" /> Notable Shop Goods &amp; Services
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      marginBottom: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <img
+                      src={CATEGORY_SPRITES.Shop}
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="pixel-art"
+                      aria-hidden="true"
+                    />
+                    Notable Shop Goods &amp; Services
                   </div>
-                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: '0.87rem', display: 'grid', gap: 3 }}>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: 18,
+                      fontSize: '0.87rem',
+                      display: 'grid',
+                      gap: 3,
+                    }}
+                  >
                     {inspectedPin.shopsItems.map((it) => (
                       <li key={it}>{it}</li>
                     ))}
@@ -952,8 +1172,24 @@ export function InteractiveMapView({
               {/* Catchable Fish */}
               {inspectedPin.fishHere && inspectedPin.fishHere.length > 0 && (
                 <div>
-                  <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Fish size={15} color="var(--river)" /> Catchable Fish (Tap for Encyclopedia)
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      marginBottom: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <img
+                      src={CATEGORY_SPRITES.Fishing}
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="pixel-art"
+                      aria-hidden="true"
+                    />
+                    Catchable Fish (Tap for Encyclopedia)
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {inspectedPin.fishHere.map((fishName) => {
@@ -971,7 +1207,7 @@ export function InteractiveMapView({
                             }
                           }}
                         >
-                          🐟 {fishName}
+                          {fishName}
                         </button>
                       );
                     })}
@@ -982,7 +1218,25 @@ export function InteractiveMapView({
               {/* Forage */}
               {inspectedPin.forageHere && inspectedPin.forageHere.length > 0 && (
                 <div>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Foraging Spawns</div>
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      marginBottom: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <img
+                      src={CATEGORY_SPRITES.Foraging}
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="pixel-art"
+                      aria-hidden="true"
+                    />
+                    Foraging Spawns
+                  </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {inspectedPin.forageHere.map((fName) => {
                       const match = findCatalogItemByName(fName);
@@ -998,7 +1252,7 @@ export function InteractiveMapView({
                             }
                           }}
                         >
-                          🌿 {fName}
+                          {fName}
                         </button>
                       );
                     })}
@@ -1009,7 +1263,25 @@ export function InteractiveMapView({
               {/* Resources */}
               {inspectedPin.resourcesHere && inspectedPin.resourcesHere.length > 0 && (
                 <div className="card">
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>Key Resources &amp; Drops</div>
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      marginBottom: 6,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <img
+                      src={CATEGORY_SPRITES.Mining}
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="pixel-art"
+                      aria-hidden="true"
+                    />
+                    Key Resources &amp; Drops
+                  </div>
                   <ul style={{ margin: 0, paddingLeft: 18, fontSize: '0.87rem' }}>
                     {inspectedPin.resourcesHere.map((r) => (
                       <li key={r}>{r}</li>
@@ -1021,13 +1293,41 @@ export function InteractiveMapView({
               {/* Secrets & Tips */}
               {inspectedPin.secrets && inspectedPin.secrets.length > 0 && (
                 <div className="callout callout-sage">
-                  <div style={{ fontWeight: 700, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Sparkles size={15} /> Secrets &amp; 1.6 Pro Tips
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      marginBottom: 4,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <img
+                      src={
+                        inspectedPin.region === 'ginger-island'
+                          ? WORLD_MAP_ASSETS.goldenWalnutIcon
+                          : WORLD_MAP_ASSETS.stardropIcon
+                      }
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="pixel-art"
+                      aria-hidden="true"
+                    />
+                    Secrets &amp; 1.6 Pro Tips
                     {profile.spoilerMode && inspectedPin.region === 'ginger-island' && (
                       <span className="badge badge-neutral">Island Lore</span>
                     )}
                   </div>
-                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: '0.86rem', display: 'grid', gap: 4 }}>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: 18,
+                      fontSize: '0.86rem',
+                      display: 'grid',
+                      gap: 4,
+                    }}
+                  >
                     {inspectedPin.secrets.map((s) => (
                       <li key={s}>{s}</li>
                     ))}

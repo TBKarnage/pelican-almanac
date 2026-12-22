@@ -485,6 +485,11 @@
 }
 
 /* Interactive Atlas Map Container */
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 .map-frame {
   border-radius: var(--radius-md);
   border: 2px solid var(--wood-border-strong);
@@ -504,7 +509,8 @@
   scrollbar-width: none;
 }
 
-.map-zone-bar::-webkit-scrollbar {
+.map-zone-bar::-webkit-scrollbar,
+.map-farm-bar::-webkit-scrollbar {
   display: none;
 }
 
@@ -532,17 +538,151 @@
   color: #fffdf7;
 }
 
+.map-farm-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 7px 12px;
+  background: var(--bg-surface);
+  border-bottom: 1.5px solid var(--wood-border);
+  scrollbar-width: none;
+}
+
+.map-farm-bar-label {
+  flex-shrink: 0;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  margin-right: 2px;
+}
+
+.map-farm-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1.5px solid var(--wood-border);
+  background: var(--bg-elevated);
+  color: var(--ink-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.map-farm-pill:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+.map-farm-pill.active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.map-farm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sage);
+  display: inline-block;
+}
+
 .map-viewport {
   position: relative;
   width: 100%;
-  aspect-ratio: 1200 / 760;
+  aspect-ratio: 1200 / 720;
   max-height: clamp(460px, 70vh, 710px);
-  min-height: 410px;
-  background: #13465e;
+  min-height: 400px;
+  background: #2c1b12;
   overflow: hidden;
   touch-action: none;
   user-select: none;
-  box-shadow: inset 0 2px 18px rgba(14, 10, 6, 0.32);
+  box-shadow: inset 0 2px 18px rgba(14, 10, 6, 0.42);
+}
+
+.stardew-map-canvas {
+  position: relative;
+  width: 1200px;
+  height: 720px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+
+.stardew-map-img {
+  display: block;
+  width: 1200px;
+  height: 720px;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Matches Stardew Valley 1.6 in-game amber/mahogany wooden map frame */
+.stardew-map-bevel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 6px solid #b14e05;
+  box-shadow:
+    inset 0 0 0 3px #853605,
+    inset 0 3px 0 3px #fa9305,
+    inset 3px 0 0 3px #dc7b05,
+    0 0 0 3px #5b2b2a;
+}
+
+.stardew-region-inset {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  padding: 0;
+  width: 112px;
+  height: 82px;
+  overflow: hidden;
+  border: 4px solid #b14e05;
+  border-radius: 4px;
+  background: #25578f;
+  box-shadow:
+    inset 0 0 0 2px #fa9305,
+    0 0 0 2.5px #5b2b2a,
+    0 6px 16px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.stardew-region-inset:hover {
+  transform: scale(1.06);
+  box-shadow:
+    inset 0 0 0 2px #ffd06b,
+    0 0 0 2.5px #5b2b2a,
+    0 8px 20px rgba(0, 0, 0, 0.58);
+}
+
+.stardew-region-inset img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.stardew-region-inset-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2px 4px;
+  background: rgba(44, 24, 12, 0.84);
+  color: #fff6dc;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+  letter-spacing: 0.03em;
 }
 
 .map-empty-banner {
@@ -564,6 +704,51 @@
   font-size: 0.84rem;
   font-weight: 700;
   max-width: calc(100% - 28px);
+}
+
+.stardew-scroll-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: calc(100% - 124px);
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: #f8e5b8;
+  color: #3a1f10;
+  border: 2.5px solid #8c4514;
+  box-shadow:
+    inset 0 0 0 1.5px #fff2ce,
+    0 5px 16px rgba(18, 10, 4, 0.45);
+  pointer-events: none;
+}
+
+.stardew-scroll-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.stardew-scroll-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stardew-scroll-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #6c4322;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .map-hud-controls {
@@ -619,15 +804,66 @@
   z-index: 35 !important;
 }
 
+.stardew-pin-token {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff7df;
+  border: 2.5px solid #8c4514;
+  outline: 1.5px solid #3c2112;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
 .map-pin-label {
-  margin-bottom: 3px;
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
   padding: 2px 7px;
   border-radius: 6px;
   font-size: 10.5px;
   font-weight: 800;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.26);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34);
   pointer-events: none;
+}
+
+.map-pin-label-below {
+  bottom: auto;
+  top: calc(100% + 4px);
+}
+
+.stardew-dir-sprite {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1.5px solid var(--wood-border);
+  background: #fff8e6;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.map-location-preview {
+  width: 100%;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--wood-border-strong);
+  background: linear-gradient(180deg, #f4e8ce 0%, #e7d5b0 100%);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: 210px;
+}
+
+.map-location-preview img {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  object-fit: contain;
 }
 
 @media (max-width: 720px) {
@@ -635,6 +871,12 @@
     aspect-ratio: auto;
     height: clamp(380px, 52vh, 520px);
     min-height: 360px;
+  }
+  .stardew-scroll-banner {
+    left: 10px;
+    right: 68px;
+    transform: none;
+    max-width: none;
   }
 }
 
